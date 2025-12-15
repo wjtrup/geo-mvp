@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GEO 分析工具 MVP</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="header">
+        <div class="brand">GEO 分析与优化工具（MVP）</div>
+        <div class="subtitle">面向答案引擎/大模型引用与总结的启发式诊断</div>
+      </header>
+
+      <section class="card">
+        <form method="post" action="/analyze" class="form">
+          <label class="label" for="url">输入要分析的 URL</label>
+          <div class="row">
+            <input id="url" name="url" class="input" placeholder="https://example.com/article" required />
+            <button class="button" type="submit">分析</button>
+          </div>
+          <div class="hint">提示：若目标站点 403/验证码，属于抓取受限，MVP 会提示失败。</div>
+        </form>
+      </section>
+
+      {% if error %}
+      <section class="card error">
+        <div class="error-title">出错了</div>
+        <div class="error-msg">{{ error }}</div>
+      </section>
+      {% endif %}
+
+      {% if report %}
+      <section class="grid">
+        <div class="card">
+          <div class="kpi">
+            <div class="kpi-title">GEO Score</div>
+            <div class="kpi-value">{{ report.geo_score }}</div>
+            <div class="kpi-sub">0-100（越高越利于被引用/总结）</div>
+          </div>
+          <div class="meta">
+            <div><span class="meta-key">URL</span> {{ report.url }}</div>
+            <div><span class="meta-key">Final</span> {{ report.final_url }}</div>
+            <div><span class="meta-key">HTTP</span> {{ report.status_code }}</div>
+            <div><span class="meta-key">Fetched</span> {{ report.fetched_at }}</div>
+          </div>
+          <div class="actions">
+            <form method="post" action="/api/analyze" onsubmit="return submitJson(event)">
+              <input type="hidden" id="apiUrl" value="{{ report.final_url }}" />
+              <button class="button secondary" type="submit">导出 JSON（新窗口）</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-title">页面概览</div>
+          <div class="kv">
+            <div class="kv-row"><div class="kv-k">Title</div><div class="kv-v">{{ report.title or '-' }}</div></div>
+            <div class="kv-row"><div class="kv-k">Description</div><div class="kv-v">{{ report.meta_description or '-' }}</div></div>
+            <div class="kv-row"><div class="kv-k">Canonical</div><div class="kv-v">{{ report.canonical or '-' }}</div></div>
+            <div class="kv-row"><div class="kv-k">Robots</div><div class="kv-v">{{ report.robots or '-' }}</div></div>
+            <div class="kv-row"><div class="kv-k">JSON-LD Types</div><div class="kv-v">{{ (report.jsonld_types | join(', ')) if report.jsonld_types else '-' }}</div></div>
+            <div class="kv-row"><div class="kv-k">H1 Count</div><div class="kv-v">{{ report.h1_count }}</div></div>
+          </div>
+        </div>
+
+        <div class="card full">
+          <div class="section-title">评分拆解</div>
+          <div class="cols">
+            <div class="col">
+              <div class="pill-title">内容</div>
+              <div class="pill">字数：{{ report.breakdown.content.word_count }}</div>
+              <div class="pill">段落：{{ report.breakdown.content.paragraphs }}</div>
+              <div class="pill">列表项：{{ report.breakdown.content.list_items }}</div>
+              <div class="pill">可引用片段：{{ report.breakdown.content.citable_snippets }}</div>
+            </div>
+            <div class="col">
+              <div class="pill-title">结构</div>
+              <div class="pill">FAQ Schema：{{ '是' if report.breakdown.structure.has_faq_schema else '否' }}</div>
+              <div class="pill">JSON-LD：{{ (report.breakdown.structure.jsonld_types | join(', ')) if report.breakdown.structure.jsonld_types else '-' }}</div>
+            </div>
+            <div class="col">
+              <div class="pill-title">可信度</div>
+              <div class="pill">作者：{{ '有' if report.breakdown.trust.author else '无' }}</div>
+              <div class="pill">发布时间：{{ '有' if report.breakdown.trust.published_time else '无' }}</div>
+              <div class="pill">外链：{{ report.breakdown.trust.outbound_links }}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card full">
+          <div class="section-title">优化建议</div>
+          <div class="suggestions">
+            {% for s in report.suggestions %}
+              <div class="suggestion {{ s.severity }}">
+                <div class="s-head">
+                  <div class="s-title">{{ s.title }}</div>
+                  <div class="s-sev">{{ s.severity }}</div>
+                </div>
+                <div class="s-body">
+                  <div class="s-why"><div class="s-label">原因</div><div class="s-text">{{ s.why }}</div></div>
+                  <div class="s-how"><div class="s-label">怎么做</div><div class="s-text">{{ s.how }}</div></div>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="card full">
+          <div class="section-title">可引用片段（示例）</div>
+          {% if report.citation_candidates %}
+            <div class="quote-list">
+              {% for q in report.citation_candidates %}
+                <div class="quote">{{ q }}</div>
+              {% endfor %}
+            </div>
+          {% else %}
+            <div class="muted">未检测到明显的可引用短结论/定义句。</div>
+          {% endif %}
+        </div>
+
+        <div class="card full">
+          <div class="section-title">正文预览（前 4000 字符）</div>
+          <pre class="preview">{{ report.content_preview }}</pre>
+        </div>
+      </section>
+      {% endif %}
+
+      <footer class="footer">MVP：启发式规则，仅用于辅助内容迭代与检查清单。</footer>
+    </div>
+
+    <script>
+      async function submitJson(e) {
+        e.preventDefault();
+        const url = document.getElementById('apiUrl')?.value || '';
+        const payload = { url };
+        const resp = await fetch('/api/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        const w = window.open('', '_blank');
+        w.document.write('<pre>' + escapeHtml(JSON.stringify(data, null, 2)) + '</pre>');
+        return false;
+      }
+      function escapeHtml(str) {
+        return str
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;');
+      }
+    </script>
+  </body>
+</html>
